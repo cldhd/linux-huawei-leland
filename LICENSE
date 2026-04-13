@@ -1,0 +1,22 @@
+GNU GENERAL PUBLIC LICENSE
+                       Version 2, June 1991
+
+ Copyright (C) 1989, 1991 Free Software Foundation, Inc.,
+ 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
+ Everyone is permitted to copy and distribute verbatim copies
+ of this license document, but changing it is not allowed.
+
+For the full license text, see:
+https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt
+
+This repository contains patches against the Linux kernel
+(https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git),
+which is licensed under GPL-2.0-only. All patches are derivative works
+of the Linux kernel and are likewise GPL-2.0-only.
+
+The Python scripts in flash/ are also GPL-2.0-only.
+
+The pmaports/ subdirectory contains files originally from
+https://gitlab.postmarketos.org/postmarketOS/pmaports, which are
+licensed under the licenses declared therein (typically GPL-2.0 or
+MIT — see each file's SPDX headers).

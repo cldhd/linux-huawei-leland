@@ -1,0 +1,62 @@
+From 02e35eaec3c9c311c74c08073e3c10fd4695bbbc Mon Sep 17 00:00:00 2001
+From: cldhd <cldhd@users.noreply.github.com>
+Date: Mon, 13 Apr 2026 13:54:26 +0300
+Subject: [PATCH 4/6] mmc: sdhci-of-arasan: Hi6250 orphan-clock bring-up
+ diagnostics
+
+Add dev_info diagnostics that enumerate the clock tree (including
+orphan clocks and NOT_FOUND parents) during probe. Useful for debugging
+the pre-init clock topology on HiSilicon Hi6250 where some dividers
+haven't been registered by the time sdhci-arasan probes.
+---
+ drivers/mmc/host/sdhci-of-arasan.c | 34 ++++++++++++++++++++++++++++++
+ 1 file changed, 34 insertions(+)
+
+diff --git a/drivers/mmc/host/sdhci-of-arasan.c b/drivers/mmc/host/sdhci-of-arasan.c
+index ab7f0ffe7b4f..3d5b65e46e84 100644
+--- a/drivers/mmc/host/sdhci-of-arasan.c
++++ b/drivers/mmc/host/sdhci-of-arasan.c
+@@ -1945,6 +1945,40 @@ static int sdhci_arasan_probe(struct platform_device *pdev)
+ 		goto clk_dis_ahb;
+ 	}
+ 
++	{
++		struct clk *c = clk_xin;
++		struct clk *pll_test;
++		int depth = 0;
++		while (c && depth < 10) {
++			struct clk *p = clk_get_parent(c);
++			dev_err(dev, "  clk[%d]: %s rate=%lu parent=%s orphan=%d\n",
++				depth, __clk_get_name(c), clk_get_rate(c),
++				p ? __clk_get_name(p) : "ROOT/ORPHAN",
++				__clk_is_enabled(c));
++			c = p;
++			depth++;
++		}
++		/* Check if PLLs exist globally */
++		pll_test = clk_get(NULL, "clk_ppll0");
++		if (IS_ERR(pll_test))
++			dev_err(dev, "  PLL LOOKUP: clk_ppll0 NOT FOUND err=%ld\n",
++				PTR_ERR(pll_test));
++		else {
++			dev_err(dev, "  PLL LOOKUP: clk_ppll0 rate=%lu\n",
++				clk_get_rate(pll_test));
++			clk_put(pll_test);
++		}
++		pll_test = clk_get(NULL, "clkin_sys");
++		if (IS_ERR(pll_test))
++			dev_err(dev, "  PLL LOOKUP: clkin_sys NOT FOUND err=%ld\n",
++				PTR_ERR(pll_test));
++		else {
++			dev_err(dev, "  PLL LOOKUP: clkin_sys rate=%lu\n",
++				clk_get_rate(pll_test));
++			clk_put(pll_test);
++		}
++	}
++
+ 	clk_dll = devm_clk_get_optional_enabled(dev, "gate");
+ 	if (IS_ERR(clk_dll)) {
+ 		ret = dev_err_probe(dev, PTR_ERR(clk_dll), "failed to get dll clk\n");
+-- 
+2.43.0
+

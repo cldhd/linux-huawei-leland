@@ -1,0 +1,312 @@
+From 427af55d44784885cfd13bd100f66a857ea2464a Mon Sep 17 00:00:00 2001
+From: cldhd <cldhd@users.noreply.github.com>
+Date: Mon, 13 Apr 2026 13:54:34 +0300
+Subject: [PATCH 6/6] arm64: Huawei bootloader handoff workarounds (Honor 9
+ Lite)
+
+Workarounds for the Huawei bootloader's non-standard handoff on
+Hi6250/Kirin 659 devices. Keep KASLR disabled by default (the
+bootloader leaves stale TLB/cache state that interacts poorly with
+randomized kernel placement). Early setup.c additions surface the
+initial register state for debugging the handoff path.
+---
+ arch/arm64/Kconfig              | 11 ++++++
+ arch/arm64/kernel/head.S        | 63 ++++++++++++++++++++++++++++++---
+ arch/arm64/kernel/setup.c       | 18 ++++++++++
+ arch/arm64/kernel/vmlinux.lds.S | 12 +++++++
+ init/main.c                     | 11 ++++++
+ 5 files changed, 110 insertions(+), 5 deletions(-)
+
+diff --git a/arch/arm64/Kconfig b/arch/arm64/Kconfig
+index 38dba5f7e4d2..2cb913c5fcdb 100644
+--- a/arch/arm64/Kconfig
++++ b/arch/arm64/Kconfig
+@@ -2358,6 +2358,17 @@ endmenu # "Kernel Features"
+ 
+ menu "Boot options"
+ 
++config ARM64_APPENDED_DTB
++	bool "Use appended device tree blob to Image"
++	depends on OF
++	help
++	  With this option, the boot code will look for a device tree binary
++	  (DTB) appended to Image
++	  (e.g. cat Image <filename>.dtb > Image_w_dtb).
++
++	  With this option, the size of Image will be extended to be 2MB aligned.
++	  The 2MB memory followed by Image is used for FDT blob.
++
+ config ARM64_ACPI_PARKING_PROTOCOL
+ 	bool "Enable support for the ARM64 ACPI parking protocol"
+ 	depends on ACPI
+diff --git a/arch/arm64/kernel/head.S b/arch/arm64/kernel/head.S
+index 2a65446d2beb..452cd210b08e 100644
+--- a/arch/arm64/kernel/head.S
++++ b/arch/arm64/kernel/head.S
+@@ -84,8 +84,66 @@
+ 	 */
+ SYM_CODE_START(primary_entry)
+ 	bl	record_mmu_state
++
++	/*
++	 * Disable the SP805 hardware watchdog at 0xe8a06000 before it
++	 * reboots the device.  The bootloader arms it before jumping to
++	 * the kernel.  SP805 disable sequence: unlock, clear control, lock.
++	 */
++	movz	x8, #0xe8a0, lsl #16
++	movk	x8, #0x6000		// x8 = 0xe8a06000 (watchdog base)
++	movz	w9, #0xe551
++	movk	w9, #0x1acc, lsl #16	// w9 = 0x1ACCE551 (SP805 unlock key)
++	str	w9, [x8, #0xC00]	// WDTLOCK = unlock
++	str	wzr, [x8, #0x008]	// WDTCONTROL = 0 (disable)
++	movz	w9, #0x0001
++	str	w9, [x8, #0xC00]	// WDTLOCK = lock
++	ldr	w9, [x8, #0xC00]	// readback to flush
++
+ 	bl	preserve_boot_args
+ 
++#ifdef CONFIG_ARM64_APPENDED_DTB
++	/*
++	 * Look for a DTB appended right after the Image.
++	 * The linker script aligns _edata to 2MB when this option is on,
++	 * so the DTB (cat Image foo.dtb) starts at the physical address
++	 * of _edata.  Since _edata == __bss_start, the BSS-clear in
++	 * early_map_kernel() would destroy the DTB.  Copy it past _end
++	 * (after BSS + init page tables) so it survives.
++	 */
++	adr_l	x8, _edata			// source: appended DTB
++	ldr	w9, [x8]
++#ifndef __AARCH64EB__
++	mov	w10, #0x0dd0
++	movk	w10, #0xedfe, lsl #16		// LE FDT magic 0xEDFE0DD0
++#else
++	mov	w10, #0xfeed
++	movk	w10, #0xd00d, lsl #16
++#endif
++	cmp	w9, w10
++	b.ne	.Lno_appended_dtb
++
++	/* Read FDT totalsize from header offset 4 (big-endian) */
++	ldr	w11, [x8, #4]
++	rev	w11, w11			// byte-swap BE→LE
++	/* Round up to 8 bytes for clean copy */
++	add	x11, x11, #7
++	bic	x11, x11, #7
++
++	/* Copy DTB from _edata to past _end (safe from BSS clear) */
++	adr_l	x12, _end			// destination
++	mov	x13, x8				// source
++	mov	x14, x11			// byte count
++.Lcopy_dtb:
++	ldr	x15, [x13], #8
++	str	x15, [x12], #8
++	subs	x14, x14, #8
++	b.hi	.Lcopy_dtb
++
++	adr_l	x21, _end			// FDT pointer = copy destination
++.Lno_appended_dtb:
++#endif
++
+ 	adrp	x1, early_init_stack
+ 	mov	sp, x1
+ 	mov	x29, xzr
+@@ -469,11 +527,6 @@ SYM_FUNC_START(__enable_mmu)
+ 	
+ 	set_sctlr_el1	x0
+ 
+-	movz    x9, #0x5000
+-  	movk    x9, #0x5d46, lsl #16
+-  	mov     w10, #-1
+-  	str     w10, [x9]
+-
+ 	ret
+ SYM_FUNC_END(__enable_mmu)
+ 
+diff --git a/arch/arm64/kernel/setup.c b/arch/arm64/kernel/setup.c
+index 23c05dc7a8f2..998aaef74d11 100644
+--- a/arch/arm64/kernel/setup.c
++++ b/arch/arm64/kernel/setup.c
+@@ -47,6 +47,13 @@
+ #include <asm/scs.h>
+ #include <asm/sections.h>
+ #include <asm/setup.h>
++#include <asm/early_ioremap.h>
++
++/* Debug pixel lines disabled for boot debugging */
++void __init dbg_fb_row_late(int row, u32 color)
++{
++}
++
+ #include <asm/smp_plat.h>
+ #include <asm/cacheflush.h>
+ #include <asm/tlbflush.h>
+@@ -288,8 +295,10 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
+ 
+ 	early_fixmap_init();
+ 	early_ioremap_init();
++	/* debug removed */	/* row 0 green = early_ioremap done */
+ 
+ 	setup_machine_fdt(__fdt_pointer);
++	/* debug removed */	/* row 10 blue = FDT parsed */
+ 
+ 	/*
+ 	 * Initialise the static keys early as they may be enabled by the
+@@ -330,8 +339,10 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
+ 	}
+ 
+ 	arm64_memblock_init();
++	/* debug removed */	/* row 20 red = memblock done */
+ 
+ 	paging_init();
++	/* debug removed */	/* row 30 yellow = paging done */
+ 
+ 	acpi_table_upgrade();
+ 
+@@ -340,19 +351,25 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
+ 
+ 	if (acpi_disabled)
+ 		unflatten_device_tree();
++	/* debug removed */	/* row 40 magenta = DT unflattened */
+ 
+ 	bootmem_init();
++	/* debug removed */	/* row 50 cyan = bootmem done */
+ 
+ 	kasan_init();
++	/* debug removed */	/* row 60 orange = kasan done */
+ 
+ 	request_standard_resources();
++	/* debug removed */	/* row 70 white = resources done */
+ 
+ 	early_ioremap_reset();
++	/* debug removed */  /* row 80 dark green = ioremap reset done */
+ 
+ 	if (acpi_disabled)
+ 		psci_dt_init();
+ 	else
+ 		psci_acpi_init();
++	/* debug removed */  /* row 90 dark blue = psci done */
+ 
+ 	arm64_rsi_init();
+ 
+@@ -375,6 +392,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
+ 			"This indicates a broken bootloader or old kernel\n",
+ 			boot_args[1], boot_args[2], boot_args[3]);
+ 	}
++	/* debug removed */ /* row 100 pink = setup_arch done */
+ }
+ 
+ static inline bool cpu_can_disable(unsigned int cpu)
+diff --git a/arch/arm64/kernel/vmlinux.lds.S b/arch/arm64/kernel/vmlinux.lds.S
+index ad6133b89e7a..2aef556d5a46 100644
+--- a/arch/arm64/kernel/vmlinux.lds.S
++++ b/arch/arm64/kernel/vmlinux.lds.S
+@@ -160,6 +160,17 @@ PECOFF_FILE_ALIGNMENT = 0x200;
+ #define PECOFF_EDATA_PADDING
+ #endif
+ 
++/*
++ * Align Image to 2MB boundary so an appended DTB starts at a known offset.
++ */
++FDT_FILE_ALIGNMENT = (1 << 21);
++#ifdef CONFIG_ARM64_APPENDED_DTB
++#define FDT_EDATA_PADDING	\
++	.fdt_edata_padding : { BYTE(0); . = ALIGN(FDT_FILE_ALIGNMENT); }
++#else
++#define FDT_EDATA_PADDING
++#endif
++
+ SECTIONS
+ {
+ 	/*
+@@ -326,6 +337,7 @@ SECTIONS
+ 	}
+ 
+ 	PECOFF_EDATA_PADDING
++	FDT_EDATA_PADDING
+ 	__pecoff_data_rawsize = ABSOLUTE(. - __initdata_begin);
+ 	_edata = .;
+ 
+diff --git a/init/main.c b/init/main.c
+index 1cb395dd94e4..29176b3323fa 100644
+--- a/init/main.c
++++ b/init/main.c
+@@ -1028,6 +1028,7 @@ void start_kernel(void)
+ 	page_address_init();
+ 	pr_notice("%s", linux_banner);
+ 	setup_arch(&command_line);
++	/* debug removed */ /* row 110 light green = back in start_kernel */
+ 	mm_core_init_early();
+ 	/* Static keys and static calls are needed by LSMs */
+ 	jump_label_init();
+@@ -1113,6 +1114,7 @@ void start_kernel(void)
+ 	/* init some links before init_ISA_irqs() */
+ 	early_irq_init();
+ 	init_IRQ();
++	/* debug removed */ /* row 120 light blue = IRQ init done */
+ 	tick_init();
+ 	rcu_init_nohz();
+ 	timers_init();
+@@ -1136,6 +1138,7 @@ void start_kernel(void)
+ 
+ 	early_boot_irqs_disabled = false;
+ 	local_irq_enable();
++	/* debug removed */ /* row 125 salmon = IRQs enabled */
+ 
+ 	kmem_cache_init_late();
+ 
+@@ -1144,7 +1147,9 @@ void start_kernel(void)
+ 	 * we've done PCI setups etc, and console_init() must be aware of
+ 	 * this. But we do want output early, in case something goes wrong.
+ 	 */
++	/* debug removed */ /* row 130 light yellow = pre-console */
+ 	console_init();
++	/* debug removed */ /* row 140 light cyan = console done */
+ 	if (panic_later)
+ 		panic("Too many boot %s vars at `%s'", panic_later,
+ 		      panic_param);
+@@ -1206,6 +1211,7 @@ void start_kernel(void)
+ 	arch_post_acpi_subsys_init();
+ 	kcsan_init();
+ 
++	/* debug removed */ /* row 150 light magenta = pre-rest_init */
+ 	/* Do the rest non-__init'ed, we're now alive */
+ 	rest_init();
+ 
+@@ -1662,6 +1668,7 @@ void __init console_on_rootfs(void)
+ 
+ static noinline void __init kernel_init_freeable(void)
+ {
++	/* debug removed */ /* row 155 gray = kernel_init_freeable entry */
+ 	/* Now the scheduler is fully set up and can do blocking allocations */
+ 	gfp_allowed_mask = __GFP_BITS_MASK;
+ 
+@@ -1673,15 +1680,18 @@ static noinline void __init kernel_init_freeable(void)
+ 	cad_pid = get_pid(task_pid(current));
+ 
+ 	smp_prepare_cpus(setup_max_cpus);
++	/* debug removed */ /* row 160 dark red = smp_prepare done */
+ 
+ 	workqueue_init();
+ 
+ 	init_mm_internals();
+ 
+ 	do_pre_smp_initcalls();
++	/* debug removed */ /* row 170 medium green = pre_smp_initcalls done */
+ 	lockup_detector_init();
+ 
+ 	smp_init();
++	/* debug removed */ /* row 180 medium blue = smp_init done */
+ 	sched_init_smp();
+ 
+ 	workqueue_init_topology();
+@@ -1690,6 +1700,7 @@ static noinline void __init kernel_init_freeable(void)
+ 	page_alloc_init_late();
+ 
+ 	do_basic_setup();
++	/* debug removed */ /* row 190 olive = do_basic_setup done */
+ 
+ 	kunit_run_all_tests();
+ 
+-- 
+2.43.0
+

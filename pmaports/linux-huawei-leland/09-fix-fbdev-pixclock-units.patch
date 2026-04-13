@@ -1,0 +1,18 @@
+--- a/drivers/video/fbdev/hisi/dss/hisi_dpe.c
++++ b/drivers/video/fbdev/hisi/dss/hisi_dpe.c
+@@ -2767,7 +2767,14 @@
+ 	memcpy(&hisifd->panel_info, pdata->panel_info, sizeof(struct hisi_panel_info));
+ 
+ 	fbi = hisifd->fbi;
+-	fbi->var.pixclock = hisifd->panel_info.pxl_clk_rate;
++	/*
++	 * fb_var_screeninfo.pixclock is expressed in picoseconds per pixel
++	 * clock cycle, but the downstream panel data provides a raw clock
++	 * rate in Hz. Export fbdev timings in the units that userspace
++	 * expects, otherwise Xorg sees an invalid mode.
++	 */
++	fbi->var.pixclock = hisifd->panel_info.pxl_clk_rate ?
++		(u32)(1000000000000ULL / hisifd->panel_info.pxl_clk_rate) : 0;
+ 	/*fbi->var.pixclock = clk_round_rate(hisifd->dpe_clk, hisifd->panel_info.pxl_clk_rate);*/
+ 	fbi->var.left_margin = hisifd->panel_info.ldi.h_back_porch;
+ 	fbi->var.right_margin = hisifd->panel_info.ldi.h_front_porch;

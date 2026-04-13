@@ -1,0 +1,40 @@
+# Reference: <https://postmarketos.org/devicepkg>
+pkgname=device-huawei-leland
+pkgdesc="Huawei Honor 9 Lite"
+pkgver=1
+pkgrel=0
+url="https://postmarketos.org"
+license="MIT"
+arch="aarch64"
+options="!check !archcheck"
+depends="
+	linux-huawei-leland
+	mkbootimg
+	msm-fb-refresher
+	postmarketos-base
+"
+makedepends="devicepkg-dev"
+subpackages="$pkgname-nonfree-firmware:nonfree_firmware"
+source="deviceinfo kernel-cmdline.conf 50-udev-settle.sh"
+
+build() {
+	devicepkg_build $startdir $pkgname
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+	install -Dm755 "$srcdir"/50-udev-settle.sh \
+		"$pkgdir"/usr/share/mkinitfs/hooks-extra/50-udev-settle.sh
+}
+
+nonfree_firmware() {
+	pkgdesc="Wifi firmware"
+	depends="firmware-huawei-leland hisi-wlan"
+	mkdir "$subpkgdir"
+}
+
+sha512sums="
+c5685611d30b0ba46196d00f3f44fef6671701e91bec9831800d9e9cc1280f92b4ae3a0233c587ea0eda84a8f82b51a4a05409373d9245df65ae4cf183887ae7  deviceinfo
+e30d7197b06041ce52e0e923c021abbf8f1ed305f6d5657ce3af1b81543d29adcf2755743e4b11bce1ee1badf4b424f22e1de45966b671c1fff8109d1e27aec5  kernel-cmdline.conf
+1c35e5fb06397e84c029266d9f4149b88d75562e6f71a3dccdb23a21574dd2ede984da7e8a77b04b2a6ab2e333a4a3cf9f19a1a29af2a57da2acc1fe5eea2df6  50-udev-settle.sh
+"

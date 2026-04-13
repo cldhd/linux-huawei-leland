@@ -1,0 +1,98 @@
+Honor 9 Lite (LLD-L31) - Device Summary
+========================================
+Date: 2026-04-02
+Serial: WYU4C18621000683
+
+Hardware:
+  SoC: HiSilicon Kirin 659 (hi6250 platform)
+  Board: LELAND_L31_VB (HWLLD-H)
+  Model: LLD-L31 (OEM: LLD-L31A)
+  Architecture: aarch64 (arm64-v8a)
+  Screen: 1080x2160 (18:9), 480 DPI
+  WiFi chip: hi1102 (HiSilicon)
+  NFC: yes
+  Fingerprint: yes
+  External storage: yes (SD card)
+
+Software:
+  Android: 8.0.0 (EMUI 8.0.0)
+  Build: HONOR/LLD-L31/HWLLD-H:8.0.0/HONORLLD-L31/122(C10)
+  Treble: yes (ro.treble.enabled=true)
+  Bootloader: unlocked (ro.userlock=unlocked)
+  Country/Region: RU (C10)
+  Vendor build date: Thu Jan 25 11:59:02 CST 2018
+
+Partition Layout (eMMC: mmcblk0, 58GB):
+  vrl              = p1   (256K)
+  vrl_backup       = p2   (256K)
+  fw_lpm3          = p3   (256K)
+  frp              = p4   (768K)
+  fastboot         = p5   (4MB)
+  modemnvm_factory = p6   (4MB)
+  nvme             = p7   (6MB)
+  oeminfo          = p8   (64MB)
+  reserved3        = p9   (4MB)
+  modemnvm_backup  = p10  (4MB)
+  modemnvm_img     = p11  (8MB)
+  modemnvm_system  = p12  (4MB)
+  secure_storage   = p13  (32MB)
+  reserved4        = p14  (2MB)
+  reserved5        = p15  (2MB)
+  persist          = p16  (2MB)
+  modem_secure     = p17  (14MB)
+  modem_om         = p18  (32MB)
+  splash2          = p19  (64MB)
+  misc             = p20  (2MB)
+  modemnvm_update  = p21  (24MB)
+  reserved2        = p22  (60MB)
+  teeos            = p23  (4MB)
+  trustfirmware    = p24  (2MB)
+  sensorhub        = p25  (16MB)
+  fw_hifi          = p26  (12MB)
+  erecovery_kernel = p27  (24MB)  [TWRP installed here]
+  erecovery_ramdisk= p28  (32MB)
+  erecovery_vendor = p29  (16MB)
+  kernel           = p30  (24MB)
+  ramdisk          = p31  (16MB)
+  recovery_ramdisk = p32  (32MB)
+  recovery_vendor  = p33  (16MB)
+  dts              = p34  (28MB)
+  dto              = p35  (4MB)
+  modem_fw         = p36  (96MB)
+  recovery_vbmeta  = p37  (1MB)
+  erecovery_vbmeta = p38  (1MB)
+  reserved8        = p39  (2MB)
+  dfx              = p40  (16MB)
+  vbmeta           = p41  (4MB)
+  cache            = p42  (128MB)
+  odm              = p43  (128MB)
+  hisitest0        = p44  (2MB)
+  hisitest1        = p45  (2MB)
+  hisitest2        = p46  (4MB)
+  patch            = p47  (32MB)
+  bootfail_info    = p48  (2MB)
+  rrecord          = p49  (16MB)
+  reserved9        = p50  (30MB)
+  system           = p51  (3.5GB)
+  cust             = p52  (192MB)
+  version          = p53  (32MB)
+  vendor           = p54  (784MB)
+  product          = p55  (192MB)
+  userdata         = p56  (52.6GB)
+
+Boot partitions:
+  mmcblk0boot0 (4MB)
+  mmcblk0boot1 (4MB)
+  mmcblk0rpmb  (4MB, not readable)
+
+SD Card (mmcblk1, 29GB):
+  mmcblk1p1 (243MB)
+  mmcblk1p2 (29GB)
+
+PMOS Porting Notes:
+  - No standard 'boot' partition - kernel and ramdisk are separate
+  - Flash offsets match berlin (Honor 6X): base=0x00478000
+  - Same kernel source as warsaw/berlin: labyrinth_kernel_prague
+  - Same WiFi chip (hi1102) as warsaw/berlin - use hisi-wlan package
+  - BFMR disable patch required to prevent 30-min reboot to erecovery
+  - Backlight may default to 0 after boot (known hi6250 issue)

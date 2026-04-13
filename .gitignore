@@ -1,0 +1,5 @@
+*.img
+*.img.gz
+*.pyc
+__pycache__/
+Image-dtb
