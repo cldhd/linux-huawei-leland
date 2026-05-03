@@ -1,0 +1,2 @@
+# Intentionally empty. The service exists so its stop() hook can expose
+# the shutdown sequence on the framebuffer before late shutdown hooks run.

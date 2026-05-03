@@ -1,0 +1,62 @@
+#!/bin/sh
+# Mirror of /usr/local/sbin/reboot — same Sxmo-teardown + tty1 logging path,
+# just exec busybox poweroff at the end instead of busybox reboot.
+
+set -eu
+
+TTY="/dev/tty1"
+CONSOLES="/dev/tty1 /dev/tty0 /dev/console"
+TRACE="/var/log/poweroff-debug.log"
+
+mkdir -p /var/log 2>/dev/null || true
+{
+	echo
+	echo "==== poweroff wrapper $(date 2>/dev/null || echo no-date) ===="
+	echo "kernel: $(uname -r)"
+	echo "active tty before wrapper: $(cat /sys/devices/virtual/tty/tty0/active 2>/dev/null || echo unknown)"
+	echo "cmd: poweroff $*"
+	ps -ef | grep -E "[m]sm-fb-refresher|[t]inydm|[a]utologin|[X]org|[x]init|[s]tartx|[d]wm|[s]xmo|[p]bsplash" || true
+	echo
+} >>"$TRACE" 2>&1
+
+# Kill supervise-daemon supervisors first so they cannot respawn Xorg
+for f in /var/run/supervise-tinydm.pid /var/run/supervise-msm-fb-refresher.pid; do
+	[ -f "$f" ] && kill $(cat "$f") 2>/dev/null || true
+done
+sleep 0.5
+killall pbsplash msm-fb-refresher tinydm-run-session autologin phoc weston sway cage \
+	2>/dev/null || true
+killall Xorg xinit startx dwm sxmo_dwminit.sh dbus-run-session 2>/dev/null || true
+chvt 1 2>/dev/null || true
+echo "8 4 1 7" >/proc/sys/kernel/printk 2>/dev/null || true
+
+[ -c "$TTY" ] || TTY="/dev/tty0"
+
+for console in $CONSOLES; do
+	[ -c "$console" ] || continue
+	printf '\033[2J\033[H\033[?25h' >"$console" 2>/dev/null || true
+	{
+		echo "postmarketOS poweroff debug wrapper"
+		echo "kernel: $(uname -r)"
+		echo "active tty: $(cat /sys/devices/virtual/tty/tty0/active 2>/dev/null || echo unknown)"
+		echo "cmd: poweroff $*"
+		echo
+		echo "If poweroff hangs, note the last line shown below."
+		echo "Starting poweroff now..."
+		echo
+	} >"$console" 2>/dev/null || true
+done
+
+if [ -f /var/log/rc.log ]; then
+	tail -n 200 -f /var/log/rc.log >>"$TRACE" 2>&1 &
+	tail -n 200 -f /var/log/rc.log >"$TTY" 2>&1 &
+fi
+
+sleep 1
+{
+	echo "after-kill active tty: $(cat /sys/devices/virtual/tty/tty0/active 2>/dev/null || echo unknown)"
+	ps -ef | grep -E "[m]sm-fb-refresher|[t]inydm|[a]utologin|[X]org|[x]init|[s]tartx|[d]wm|[s]xmo|[p]bsplash" || true
+	echo "execing busybox poweroff"
+} >>"$TRACE" 2>&1
+
+exec /bin/busybox poweroff "$@"

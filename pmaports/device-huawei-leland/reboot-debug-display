@@ -1,0 +1,51 @@
+#!/sbin/openrc-run
+
+name="reboot-debug-display"
+description="Expose shutdown progress on the framebuffer before the desktop freezes"
+
+command="/bin/sh"
+command_args="-c 'while :; do sleep 600; done'"
+command_background="yes"
+pidfile="/run/${RC_SVCNAME}.pid"
+
+depend() {
+	after tinydm msm-fb-refresher
+}
+
+stop() {
+	local tty="/dev/tty1"
+	local consoles="/dev/tty1 /dev/tty0 /dev/console"
+
+	[ -c "$tty" ] || tty="/dev/tty0"
+
+	# Kill supervise-daemon supervisors first so they cannot respawn Xorg
+	for f in /var/run/supervise-tinydm.pid /var/run/supervise-msm-fb-refresher.pid; do
+		[ -f "$f" ] && kill $(cat "$f") 2>/dev/null || true
+	done
+	sleep 0.5
+	killall pbsplash msm-fb-refresher tinydm-run-session autologin phoc weston sway cage \
+		2>/dev/null || true
+	chvt 1 2>/dev/null || true
+	echo "8 4 1 7" >/proc/sys/kernel/printk 2>/dev/null || true
+
+	for console in $consoles; do
+		[ -c "$console" ] || continue
+		printf '\033[2J\033[H\033[?25h' >"$console" 2>/dev/null || true
+		{
+			echo "postmarketOS early reboot debug"
+			echo "service: $RC_SVCNAME stop()"
+			echo "kernel: $(uname -r)"
+			echo "active tty: $(cat /sys/devices/virtual/tty/tty0/active 2>/dev/null || echo unknown)"
+			echo
+			echo "If reboot hangs, note the last line shown below."
+			echo "Streaming OpenRC log from the start of shutdown..."
+			echo
+		} >"$console" 2>/dev/null || true
+	done
+
+	if [ -f /var/log/rc.log ]; then
+		tail -n 200 -f /var/log/rc.log >"$tty" 2>&1 &
+	fi
+
+	return 0
+}

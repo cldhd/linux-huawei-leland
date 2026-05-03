@@ -15,7 +15,7 @@ depends="
 "
 makedepends="devicepkg-dev"
 subpackages="$pkgname-nonfree-firmware:nonfree_firmware"
-source="deviceinfo kernel-cmdline.conf 50-udev-settle.sh"
+source="deviceinfo kernel-cmdline.conf 50-udev-settle.sh 50-usb-network.start 50-usb-network.stop 99-shutdown-pbsplash.stop reboot poweroff reboot-debug-display reboot-debug-display.confd udhcpd-usb.conf 05_xauth_ssh.sh"
 
 build() {
 	devicepkg_build $startdir $pkgname
@@ -25,6 +25,27 @@ package() {
 	devicepkg_package $startdir $pkgname
 	install -Dm755 "$srcdir"/50-udev-settle.sh \
 		"$pkgdir"/usr/share/mkinitfs/hooks-extra/50-udev-settle.sh
+	install -Dm755 "$srcdir"/50-usb-network.start \
+		"$pkgdir"/etc/local.d/50-usb-network.start
+	install -Dm755 "$srcdir"/50-usb-network.stop \
+		"$pkgdir"/etc/local.d/50-usb-network.stop
+	install -Dm755 "$srcdir"/99-shutdown-pbsplash.stop \
+		"$pkgdir"/etc/local.d/99-shutdown-pbsplash.stop
+	install -Dm755 "$srcdir"/reboot \
+		"$pkgdir"/usr/local/sbin/reboot
+	install -Dm755 "$srcdir"/poweroff \
+		"$pkgdir"/usr/local/sbin/poweroff
+	install -Dm644 "$srcdir"/05_xauth_ssh.sh \
+		"$pkgdir"/etc/profile.d/05_xauth_ssh.sh
+	install -Dm755 "$srcdir"/reboot-debug-display \
+		"$pkgdir"/etc/init.d/reboot-debug-display
+	install -Dm644 "$srcdir"/reboot-debug-display.confd \
+		"$pkgdir"/etc/conf.d/reboot-debug-display
+	mkdir -p "$pkgdir"/etc/runlevels/default
+	ln -s /etc/init.d/reboot-debug-display \
+		"$pkgdir"/etc/runlevels/default/reboot-debug-display
+	install -Dm644 "$srcdir"/udhcpd-usb.conf \
+		"$pkgdir"/etc/udhcpd-usb.conf
 }
 
 nonfree_firmware() {
@@ -37,4 +58,13 @@ sha512sums="
 c5685611d30b0ba46196d00f3f44fef6671701e91bec9831800d9e9cc1280f92b4ae3a0233c587ea0eda84a8f82b51a4a05409373d9245df65ae4cf183887ae7  deviceinfo
 e30d7197b06041ce52e0e923c021abbf8f1ed305f6d5657ce3af1b81543d29adcf2755743e4b11bce1ee1badf4b424f22e1de45966b671c1fff8109d1e27aec5  kernel-cmdline.conf
 1c35e5fb06397e84c029266d9f4149b88d75562e6f71a3dccdb23a21574dd2ede984da7e8a77b04b2a6ab2e333a4a3cf9f19a1a29af2a57da2acc1fe5eea2df6  50-udev-settle.sh
+SKIP  50-usb-network.start
+SKIP  50-usb-network.stop
+SKIP  99-shutdown-pbsplash.stop
+SKIP  reboot
+SKIP  poweroff
+SKIP  reboot-debug-display
+SKIP  reboot-debug-display.confd
+SKIP  udhcpd-usb.conf
+SKIP  05_xauth_ssh.sh
 "

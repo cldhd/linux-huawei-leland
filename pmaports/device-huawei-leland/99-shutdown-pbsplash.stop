@@ -1,0 +1,46 @@
+#!/bin/sh
+
+set -eu
+
+VT=1
+TTY="/dev/tty1"
+CONSOLES="/dev/tty1 /dev/tty0 /dev/console"
+
+# Make the actual shutdown path visible instead of painting over it.
+killall pbsplash 2>/dev/null || true
+
+# Graphical userspace can keep the framebuffer black even after pbsplash dies.
+killall msm-fb-refresher tinydm-run-session autologin phoc weston sway cage \
+	2>/dev/null || true
+
+chvt "$VT" 2>/dev/null || true
+
+if [ ! -c "$TTY" ]; then
+	TTY="/dev/tty0"
+fi
+
+# Keep kernel messages visible on the framebuffer console during reboot.
+echo "8 4 1 7" >/proc/sys/kernel/printk 2>/dev/null || true
+
+for console in $CONSOLES; do
+	[ -c "$console" ] || continue
+	printf '\033[2J\033[H\033[?25h' >"$console" 2>/dev/null || true
+	{
+		echo "postmarketOS shutdown debug console"
+		echo "device: huawei-leland"
+		echo "kernel: $(uname -r)"
+		echo "active tty before shutdown: $(cat /sys/devices/virtual/tty/tty0/active 2>/dev/null || echo unknown)"
+		echo
+		echo "If reboot hangs again, note the last visible line below."
+		echo "Streaming OpenRC log to this console..."
+		echo
+	} >"$console" 2>/dev/null || true
+done
+
+if [ -f /var/log/rc.log ]; then
+	(
+		tail -n 200 -f /var/log/rc.log
+	) >"$TTY" 2>&1 &
+fi
+
+exit 0

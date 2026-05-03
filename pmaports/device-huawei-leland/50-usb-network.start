@@ -1,0 +1,90 @@
+#!/bin/sh
+
+set -eu
+
+USB_IP="172.16.42.1/24"
+UDHCPD_CFG="/etc/udhcpd-usb.conf"
+UDHCPD_PID="/run/udhcpd-usb.pid"
+UDHCPD_LEASES="/var/lib/misc/udhcpd-usb.leases"
+USB_DEV_ADDR="02:1a:11:62:50:01"
+USB_HOST_ADDR="02:1a:11:62:50:02"
+
+start_usb_dhcp() {
+	local iface="$1"
+
+	mkdir -p /var/lib/misc
+
+	cat >"$UDHCPD_CFG" <<EOF
+start		172.16.42.2
+end		172.16.42.2
+interface	$iface
+pidfile		$UDHCPD_PID
+lease_file	$UDHCPD_LEASES
+option	subnet	255.255.255.0
+opt	router	172.16.42.1
+option	dns	172.16.42.1
+option	domain	local
+option	lease	600
+EOF
+
+	if [ -f "$UDHCPD_PID" ] && kill -0 "$(cat "$UDHCPD_PID")" 2>/dev/null; then
+		kill "$(cat "$UDHCPD_PID")" 2>/dev/null || true
+		sleep 1
+	fi
+
+	udhcpd -S "$UDHCPD_CFG" >/var/log/udhcpd-usb.log 2>&1 &
+}
+
+configure_iface() {
+	local iface="$1"
+
+	ip addr replace "$USB_IP" dev "$iface" 2>/dev/null || true
+	ip link set "$iface" up 2>/dev/null || true
+	start_usb_dhcp "$iface"
+	exit 0
+}
+
+configure_gadget_addrs() {
+	local func
+
+	for func in /sys/kernel/config/usb_gadget/*/functions/rndis.*; do
+		[ -d "$func" ] || continue
+		echo "$USB_DEV_ADDR" >"$func/dev_addr" 2>/dev/null || true
+		echo "$USB_HOST_ADDR" >"$func/host_addr" 2>/dev/null || true
+	done
+}
+
+# The initramfs gadget should survive switch_root. Reuse it if present.
+sleep 2
+configure_gadget_addrs
+for iface in rndis0 usb0; do
+	if ip link show "$iface" >/dev/null 2>&1; then
+		configure_iface "$iface"
+	fi
+done
+
+# If no interface exists, set up a fresh gadget.
+CONFIGFS="/sys/kernel/config/usb_gadget"
+[ -d "$CONFIGFS" ] || mount -t configfs none /sys/kernel/config 2>/dev/null
+UDC="$(ls /sys/class/udc/ 2>/dev/null | head -1)"
+[ -z "$UDC" ] && exit 1
+
+mkdir -p "$CONFIGFS/g1" 2>/dev/null
+echo 0x18d1 >"$CONFIGFS/g1/idVendor" 2>/dev/null
+echo 0xd001 >"$CONFIGFS/g1/idProduct" 2>/dev/null
+mkdir -p "$CONFIGFS/g1/strings/0x409" 2>/dev/null
+mkdir -p "$CONFIGFS/g1/configs/c.1/strings/0x409" 2>/dev/null
+mkdir -p "$CONFIGFS/g1/functions/rndis.usb0" 2>/dev/null
+echo "$USB_DEV_ADDR" >"$CONFIGFS/g1/functions/rndis.usb0/dev_addr" 2>/dev/null || true
+echo "$USB_HOST_ADDR" >"$CONFIGFS/g1/functions/rndis.usb0/host_addr" 2>/dev/null || true
+ln -sf "$CONFIGFS/g1/functions/rndis.usb0" "$CONFIGFS/g1/configs/c.1/" 2>/dev/null
+echo "$UDC" >"$CONFIGFS/g1/UDC" 2>/dev/null
+
+sleep 1
+for iface in rndis0 usb0; do
+	if ip link show "$iface" >/dev/null 2>&1; then
+		configure_iface "$iface"
+	fi
+done
+
+exit 1
