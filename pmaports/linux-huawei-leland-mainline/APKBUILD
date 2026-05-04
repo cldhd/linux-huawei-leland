@@ -1,0 +1,63 @@
+# Maintainer: cldhd <cldhd@users.noreply.github.com>
+# This is a minimal "kernel package" for the Huawei Honor 9 Lite
+# (huawei-leland). It does NOT build or ship the kernel image
+# itself — the actual mainline 7.0 kernel lives in /linux-7.0/
+# at the top of this repo and is flashed to p31 directly.
+#
+# What this package provides is just the /lib/modules/<KVER>/
+# directory so:
+#   * pmbootstrap's mkinitfs check ("only one kernel release
+#     supported, found: []") is satisfied;
+#   * device-huawei-leland's `depends="linux-huawei-leland"` is
+#     satisfied with a name-compatible package;
+#   * runtime `modprobe` finds the modules when the corresponding
+#     mainline kernel is running.
+#
+# The version string MUST match `uname -r` of the mainline build
+# that's actually flashed to p31, otherwise modprobe won't find
+# anything (it looks for /lib/modules/$(uname -r)/).
+pkgname=linux-huawei-leland-mainline
+# Match the suffix of the mainline kernel commit shipped on the
+# device. Bump alongside the actual /linux-7.0/ tree.
+pkgver=7.0.0_git20260504
+pkgrel=2
+pkgdesc="Mainline 7.0 kernel modules for Honor 9 Lite (kernel image is flashed externally to p31)"
+arch="aarch64"
+url="https://github.com/cldhd/linux-hi6250"
+license="GPL-2.0-only"
+options="!check !strip !tracedeps !archcheck"
+_kver=7.0.0-g4b97863382e3
+
+source="linux-mainline-modules.tar.gz vmlinuz"
+builddir="$srcdir"
+
+package() {
+	mkdir -p "$pkgdir"/lib/modules
+	# Tarball already has the $_kver/ directory at its root.
+	cp -a "$srcdir"/$_kver "$pkgdir"/lib/modules/$_kver
+	# Drop the host-laptop-specific build/source symlinks; they
+	# point at /media/.../PMOS/linux-7.0 which doesn't exist on
+	# the phone.
+	rm -f "$pkgdir"/lib/modules/$_kver/build
+	rm -f "$pkgdir"/lib/modules/$_kver/source
+
+	# postmarketos-mkinitfs uses /usr/share/kernel/<flavor>/kernel.release
+	# to enumerate kernel flavors. Without this file mkinitfs fails
+	# with "only one kernel release/flavor is supported, found: []".
+	# The flavor name doesn't matter for runtime modprobe; the file
+	# contents must match `uname -r` of the running kernel.
+	mkdir -p "$pkgdir"/usr/share/kernel/huawei-leland-mainline
+	echo "$_kver" > "$pkgdir"/usr/share/kernel/huawei-leland-mainline/kernel.release
+
+	# boot-deploy looks for a kernel image in /boot. We don't actually
+	# use the resulting boot.img on this device — the real kernel is
+	# combined with U-Boot+DTB and flashed to p31 via the scripts in
+	# /flash/ — but mkinitfs aborts if it can't find a vmlinuz.
+	# Ship the same Image we use for the p31 flash.
+	install -Dm644 "$srcdir"/vmlinuz "$pkgdir"/boot/vmlinuz-huawei-leland-mainline
+}
+
+sha512sums="
+5d563e1b480b3a6a05e7411f4fdecd93ef831a07b3b21f33604bd3263347e30e9fc1ceec4b3e5d324d7273dc3f6b187ba2bff7dd9533372dd9e1b472b64e1a9f  linux-mainline-modules.tar.gz
+9d248bc952d3d0237ca586e6c4e1c422e01a785a88a5235d8d8bf3bb905bf2cce3b45103f6da3ae795c01627699eae3cf0f071bc3bd0dfd1f425c244d2360aa8  vmlinuz
+"

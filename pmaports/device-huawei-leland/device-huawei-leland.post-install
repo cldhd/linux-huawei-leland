@@ -1,0 +1,22 @@
+#!/bin/sh
+# Append a [output:Unknown-1] section to phoc.ini so phosh runs at
+# 2x scale on the Honor 9 Lite. Native panel is 1080x2160 on 5.65"
+# and simpledrm names the output "Unknown-1" because it doesn't
+# know the real DRM connector type. Without this scale=2 widgets
+# are unreadably small.
+#
+# Append-and-deduplicate: only run if the section isn't there yet.
+
+CONF=/usr/share/phosh/phoc.ini
+
+if [ -w "$CONF" ] && ! grep -q '^\[output:Unknown-1\]' "$CONF"; then
+	cat >> "$CONF" <<'EOF'
+
+# Honor 9 Lite (huawei-leland) display via simpledrm. Output name
+# is "Unknown-1" because simpledrm doesn't expose a real DRM
+# connector name. Native res 1080x2160 on a 5.65" panel; without
+# scale Phosh widgets render unreadably small.
+[output:Unknown-1]
+scale = 2
+EOF
+fi

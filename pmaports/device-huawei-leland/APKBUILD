@@ -2,20 +2,29 @@
 pkgname=device-huawei-leland
 pkgdesc="Huawei Honor 9 Lite"
 pkgver=1
-pkgrel=0
+pkgrel=2
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
 options="!check !archcheck"
+# Depend on the modules-only mainline kernel pmaport rather than
+# the original downstream linux-huawei-leland (4.4.x). The actual
+# kernel image lives in /linux-7.0/ at the top of this repo and is
+# flashed to p31 directly; linux-huawei-leland-mainline only ships
+# /lib/modules/<KVER>/ so mkinitfs can build an initramfs and
+# runtime modprobe finds the modules.
 depends="
-	linux-huawei-leland
+	linux-huawei-leland-mainline
 	mkbootimg
 	msm-fb-refresher
 	postmarketos-base
 "
 makedepends="devicepkg-dev"
-subpackages="$pkgname-nonfree-firmware:nonfree_firmware"
-source="deviceinfo kernel-cmdline.conf 50-udev-settle.sh 50-usb-network.start 50-usb-network.stop 99-shutdown-pbsplash.stop reboot poweroff reboot-debug-display reboot-debug-display.confd udhcpd-usb.conf 05_xauth_ssh.sh"
+subpackages="
+	$pkgname-nonfree-firmware:nonfree_firmware
+	$pkgname-openrc:openrc
+"
+source="deviceinfo kernel-cmdline.conf 50-udev-settle.sh 50-usb-network.start 50-usb-network.stop reboot poweroff reboot-debug-display reboot-debug-display.confd udhcpd-usb.conf 05_xauth_ssh.sh"
 
 build() {
 	devicepkg_build $startdir $pkgname
@@ -29,23 +38,35 @@ package() {
 		"$pkgdir"/etc/local.d/50-usb-network.start
 	install -Dm755 "$srcdir"/50-usb-network.stop \
 		"$pkgdir"/etc/local.d/50-usb-network.stop
-	install -Dm755 "$srcdir"/99-shutdown-pbsplash.stop \
-		"$pkgdir"/etc/local.d/99-shutdown-pbsplash.stop
+	# (99-shutdown-pbsplash.stop is provided by postmarketos-bootsplash now.)
+	# Reboot/poweroff wrappers — install to /usr/sbin to override the
+	# busybox symlinks and trigger Sxmo / phoc teardown + tail
+	# /var/log/rc.log to console so kernel + OpenRC shutdown messages
+	# are visible on screen. abuild forbids /usr/local in packages.
 	install -Dm755 "$srcdir"/reboot \
-		"$pkgdir"/usr/local/sbin/reboot
+		"$pkgdir"/usr/sbin/reboot
 	install -Dm755 "$srcdir"/poweroff \
-		"$pkgdir"/usr/local/sbin/poweroff
+		"$pkgdir"/usr/sbin/poweroff
 	install -Dm644 "$srcdir"/05_xauth_ssh.sh \
 		"$pkgdir"/etc/profile.d/05_xauth_ssh.sh
-	install -Dm755 "$srcdir"/reboot-debug-display \
-		"$pkgdir"/etc/init.d/reboot-debug-display
-	install -Dm644 "$srcdir"/reboot-debug-display.confd \
-		"$pkgdir"/etc/conf.d/reboot-debug-display
-	mkdir -p "$pkgdir"/etc/runlevels/default
-	ln -s /etc/init.d/reboot-debug-display \
-		"$pkgdir"/etc/runlevels/default/reboot-debug-display
 	install -Dm644 "$srcdir"/udhcpd-usb.conf \
 		"$pkgdir"/etc/udhcpd-usb.conf
+}
+
+openrc() {
+	# Init.d files have to live in a -openrc subpackage per
+	# pmaports policy, even when the device package itself is
+	# OpenRC-specific.
+	pkgdesc="Honor 9 Lite OpenRC integration (reboot-debug-display)"
+	depends="$pkgname=$pkgver-r$pkgrel openrc"
+	install_if="$pkgname=$pkgver-r$pkgrel openrc"
+	install -Dm755 "$srcdir"/reboot-debug-display \
+		"$subpkgdir"/etc/init.d/reboot-debug-display
+	install -Dm644 "$srcdir"/reboot-debug-display.confd \
+		"$subpkgdir"/etc/conf.d/reboot-debug-display
+	mkdir -p "$subpkgdir"/etc/runlevels/default
+	ln -s /etc/init.d/reboot-debug-display \
+		"$subpkgdir"/etc/runlevels/default/reboot-debug-display
 }
 
 nonfree_firmware() {
@@ -56,15 +77,14 @@ nonfree_firmware() {
 
 sha512sums="
 c5685611d30b0ba46196d00f3f44fef6671701e91bec9831800d9e9cc1280f92b4ae3a0233c587ea0eda84a8f82b51a4a05409373d9245df65ae4cf183887ae7  deviceinfo
-e30d7197b06041ce52e0e923c021abbf8f1ed305f6d5657ce3af1b81543d29adcf2755743e4b11bce1ee1badf4b424f22e1de45966b671c1fff8109d1e27aec5  kernel-cmdline.conf
+3505a3e50c9050e692ca4bcf912a4005ed69899a06feba41e64272ad1eda26a7461ecf82944a6180b51305d73389590bafde4aa3edcb8176eca9e4676497d7fd  kernel-cmdline.conf
 1c35e5fb06397e84c029266d9f4149b88d75562e6f71a3dccdb23a21574dd2ede984da7e8a77b04b2a6ab2e333a4a3cf9f19a1a29af2a57da2acc1fe5eea2df6  50-udev-settle.sh
-SKIP  50-usb-network.start
-SKIP  50-usb-network.stop
-SKIP  99-shutdown-pbsplash.stop
-SKIP  reboot
-SKIP  poweroff
-SKIP  reboot-debug-display
-SKIP  reboot-debug-display.confd
-SKIP  udhcpd-usb.conf
-SKIP  05_xauth_ssh.sh
+c90a2aaf300f89fe9f200895010225037785656fe1f6cefc68fdc88ba1472948052292c5ccdaee8def08d46282a6dbbbe943dbe271538871afbe000447d4e178  50-usb-network.start
+fc77b30b83901192321c08ef3de819ac83b4350461ef04ce692422090c93bd2fe0f7d2edfe68af51af35ebff2ea5b986aca49b756e8556594c05c65997809919  50-usb-network.stop
+09e7325ba94369b5a57126e2d559b61c0486f8c22a2e268291dd496f4f6280bdaa2d44b9962bea520adc5abb8fb54a65c9a491afa8cd16fbc38769d69dce258b  reboot
+d5a3014058c179de01d177a617da8e251fd31a5b9b897cd0e3fe8c0dea418814929bba3102bfb80c6319e677757ac505953eb8828973b81bcd17dcc61fd92c77  poweroff
+886d2058d199040c0bdf31a43b3f1e52d4d19e2dcec06c4253aa91f185deb641737d4bb7a7e821395eeacd6262ad8d714583dac97d31e5c0c397909e8f9f2f4c  reboot-debug-display
+4a6868cbffcc97ce368f6a85660e62a6598eb00d96c88b7c40f5b470fe304f0e921b66ab543988f0ddf97449ea0eb07eb91b2cf2b53d1308778ce2a04912c4f8  reboot-debug-display.confd
+a9d1093fb7321762362c623704ef0942346d4a10afd8c6731584ee75b7ddcea3f86ab36d39028c57d6130cf7c41c8df64e809cdf9fa69f7a1ab2cc2bc3702da5  udhcpd-usb.conf
+395b3b57a50eef6f4642b7c7ebf7ba8d8d4216b37c4374acf6283aa6b825bc80ece8e1772cde72402d2473e21e2b2b1119f956e9526de1daa43566104da424fa  05_xauth_ssh.sh
 "
